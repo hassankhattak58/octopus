@@ -8,6 +8,7 @@ static volatile bool s_cancel;
 static volatile bool s_running;
 void octopus_engine_cancel(void) { s_cancel = true; }
 void octopus_engine_reset_cancel(void) { s_cancel = false; }
+bool octopus_engine_cancel_requested(void) { return s_cancel; }
 
 static bool wait_ms(unsigned milliseconds)
 {

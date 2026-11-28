@@ -41,8 +41,10 @@ static void execute_task(void *argument)
         ESP_LOGI(TAG, "Running %s over %s (%u actions)", name, transport->name, (unsigned)s_script.action_count);
         octopus_status_set(OCTOPUS_RUNNING, name);
         bool completed = octopus_engine_execute(&s_script, transport);
-        octopus_status_set(completed ? OCTOPUS_IDLE : OCTOPUS_CANCELLED,
-                           completed ? "Completed" : "Cancelled or transport disconnected");
+        octopus_status_set(completed ? OCTOPUS_IDLE :
+                           octopus_engine_cancel_requested() ? OCTOPUS_CANCELLED : OCTOPUS_ERROR,
+                           completed ? "Completed" :
+                           octopus_engine_cancel_requested() ? "Cancelled by button" : "Transport/report failed");
     }
     transport->release_all();
     s_execution_task = NULL;

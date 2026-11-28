@@ -35,7 +35,7 @@ Edit plain-text files in [scripts](scripts), then rebuild and flash. The Windows
 | `HOME`, `END`, `F1`–`F9` | Single key |
 | `CTRL`, `CONTROL`, `SHIFT`, `ALT`, `GUI`, `WIN`, `WINDOWS` plus one key | Combination, e.g. `GUI r`, `CTRL ALT DELETE` |
 
-Commands are case-insensitive. Text uses a US keyboard layout and printable US ASCII; unsupported characters and commands fail validation with a line number. Limits: 8192 bytes per file, 256 bytes per line, 128 actions, 10000 ms per delay, and 60 seconds estimated runtime. The engine checks cancellation at least every 10 ms during delays and between key reports. This is a **subset**, not complete Hak5 DuckyScript 3. Variables, loops, conditionals, `ATTACKMODE`, non-US layouts, and host-side features are unsupported. The board has no display; selection and errors appear in serial logs.
+Commands are case-insensitive. Text retains its case; leading separators after STRING are ignored. Text uses a US keyboard layout and printable US ASCII; unsupported characters and commands fail validation with a line number. Limits: 8192 bytes per file, 256 bytes per line, 128 actions, 10000 ms per delay, and 60 seconds estimated runtime. The engine checks cancellation at least every 10 ms during delays and between key reports. This is a **subset**, not complete Hak5 DuckyScript 3. Variables, loops, conditionals, `ATTACKMODE`, non-US layouts, and host-side features are unsupported. The board has no display; selection and errors appear in serial logs.
 
 ## Architecture and library choice
 

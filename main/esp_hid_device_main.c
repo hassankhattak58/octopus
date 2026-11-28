@@ -536,9 +536,11 @@ static void ble_hidd_event_callback(void *handler_args, esp_event_base_t base, i
         if (param->control.control)
         {
             // exit suspend
+            s_ble_connected = true;
             ble_hid_task_start_up();
         } else {
             // suspend
+            s_ble_connected = false;
             ble_hid_task_shut_down();
         }
     break;
