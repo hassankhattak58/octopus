@@ -21,7 +21,6 @@ static bool script_name(const char *name)
     }
     return true;
 }
-
 bool octopus_storage_init(octopus_script_catalog_t *catalog)
 {
     memset(catalog, 0, sizeof(*catalog));
@@ -55,9 +54,8 @@ bool octopus_storage_init(octopus_script_catalog_t *catalog)
             }
         }
         ESP_LOGI(TAG, "Script %u: %s", (unsigned)i, catalog->names[i]);
-        if (!strcmp(catalog->names[i], "notepad.txt")) catalog->selected = i;
     }
-    ESP_LOGI(TAG, "Selected: %s", catalog->count ? catalog->names[catalog->selected] : "none");
+    ESP_LOGI(TAG, "USB script: notepad.txt; BLE script: hello.txt");
     return catalog->count > 0;
 }
 
@@ -91,11 +89,4 @@ bool octopus_storage_load(const char *name, octopus_script_t *script, octopus_sc
     bool valid = octopus_script_parse(script, source, length, error);
     free(source);
     return valid;
-}
-
-void octopus_storage_select_next(octopus_script_catalog_t *catalog)
-{
-    if (!catalog->count) return;
-    catalog->selected = (catalog->selected + 1) % catalog->count;
-    ESP_LOGI(TAG, "Selected: %s", catalog->names[catalog->selected]);
 }

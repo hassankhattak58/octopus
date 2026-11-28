@@ -127,4 +127,4 @@ Invoke-Checked 'python' @('-m', 'esptool', '--chip', 'esp32s3', 'image-info', $i
 Assert-SerialPort
 Invoke-Checked 'python' @('-m', 'esptool', '--chip', 'esp32s3', '--port', $Port, 'chip-id')
 Invoke-Checked 'python' @('-m', 'esptool', '--chip', 'esp32s3', '--port', $Port, 'write-flash', '0x0', $imagePath)
-Write-Host 'Firmware installed. Connect native USB, then hold GPIO4 button for 800 ms and release to run the selected script.'
+Write-Host 'Firmware installed. Connect native USB, then click the GPIO4 button once to run scripts/notepad.txt.'

@@ -16,7 +16,7 @@ idf.py -p COM3 flash monitor
 
 Replace `COM3` with your serial port. The build creates a LittleFS image from [scripts](scripts); `flash` installs both the app and scripts. The [Firmware workflow](.github/workflows/firmware.yml) runs parser tests and builds `octopus-merged.bin`. Flash that artifact at offset zero with `python -m esptool --chip esp32s3 --port COM3 write-flash 0x0 octopus-merged.bin`.
 
-Serial output lists `.txt` files and the selected script. **Short press** cycles selection. **Hold at least 800 ms and release** to validate and execute. **Press during execution** to cancel immediately; the engine releases keys when it stops. USB takes priority when ready; otherwise a paired BLE host is used. No host means no run. The initial default is `notepad.txt` for USB and `hello.txt` for BLE until you select a file. One script runs at a time. The Notepad example is Windows-specific and creates an untitled document containing “Welcome, Octupus Here!”.
+Serial output lists available `.txt` files. **Click the GPIO 4 button once** to validate and run the script. USB takes priority when ready and runs `notepad.txt`; otherwise a paired BLE host runs `hello.txt`. No host means no run. A click during execution is ignored, and only one script runs at a time. The engine releases keys when it finishes or a transport fails. Connecting USB or pairing BLE alone does not run a script. The Notepad example is Windows-specific and types the text currently in `scripts/notepad.txt`.
 
 ### Update scripts
 
@@ -35,11 +35,11 @@ Edit plain-text files in [scripts](scripts), then rebuild and flash. The Windows
 | `HOME`, `END`, `F1`–`F9` | Single key |
 | `CTRL`, `CONTROL`, `SHIFT`, `ALT`, `GUI`, `WIN`, `WINDOWS` plus one key | Combination, e.g. `GUI r`, `CTRL ALT DELETE` |
 
-Commands are case-insensitive. Text retains its case; leading separators after STRING are ignored. Text uses a US keyboard layout and printable US ASCII; unsupported characters and commands fail validation with a line number. Limits: 8192 bytes per file, 256 bytes per line, 128 actions, 10000 ms per delay, and 60 seconds estimated runtime. The engine checks cancellation at least every 10 ms during delays and between key reports. This is a **subset**, not complete Hak5 DuckyScript 3. Variables, loops, conditionals, `ATTACKMODE`, non-US layouts, and host-side features are unsupported. The board has no display; selection and errors appear in serial logs.
+Commands are case-insensitive. Text retains its case; leading separators after STRING are ignored. Text uses a US keyboard layout and printable US ASCII; unsupported characters and commands fail validation with a line number. Limits: 8192 bytes per file, 256 bytes per line, 128 actions, 10000 ms per delay, and 60 seconds estimated runtime. This is a **subset**, not complete Hak5 DuckyScript 3. Variables, loops, conditionals, `ATTACKMODE`, non-US layouts, and host-side features are unsupported. The board has no display; selection and errors appear in serial logs.
 
 ## Architecture and library choice
 
-`ducky_script` parses and validates without ESP-IDF dependencies. `script_storage` mounts LittleFS and lists/selects files. `script_engine` executes through `keyboard_transport`, implemented by the existing USB and BLE paths. `button_controller` owns the physical control; `device_status` reports state. A future mobile app can select a file through a separately authenticated control service while retaining local confirmation.
+`ducky_script` parses and validates without ESP-IDF dependencies. `script_storage` mounts LittleFS and lists files. `script_engine` executes through `keyboard_transport`, implemented by the existing USB and BLE paths. `button_controller` owns the physical control; `device_status` reports state. A future mobile app can select a file through a separately authenticated control service while retaining local confirmation.
 
 | Option | ESP32-S3 transport / language | Memory and dependencies | License, maintenance, and fit |
 |---|---|---|---|
