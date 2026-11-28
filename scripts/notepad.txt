@@ -1,7 +1,7 @@
-REM Windows Notepad demonstration on an authorized test computer
+REM Author: Ahmad
 GUI r
 DELAY 800
 STRING notepad.exe
 ENTER
 DELAY 1500
-STRINGLN Welcome, Octupus Here!
+STRING Hello Octupus, We are Here

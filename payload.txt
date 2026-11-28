@@ -4,4 +4,4 @@ DELAY 800
 STRING notepad.exe
 ENTER
 DELAY 1500
-STRING Hello Octupus
+STRING Hello Octupus, We are Here
