@@ -4,6 +4,21 @@
 #include <stdio.h>
 #include <string.h>
 #include "script_engine.h"
+#include "octopus_config.h"
+
+static unsigned typing_interval = 35;
+
+void octopus_config_get(octopus_config_t *out)
+{
+    octopus_config_defaults(out);
+    out->typing_interval_ms = typing_interval;
+}
+
+void octopus_config_defaults(octopus_config_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->typing_interval_ms = 35;
+}
 
 static int reports;
 static int releases;
@@ -52,6 +67,12 @@ int main(void)
     script.actions[0].text_length = 1;
     assert(octopus_engine_execute(&script, &transport));
     assert(reports == 1 && releases >= 1 && !key_held);
-    puts("Engine cancellation tests passed");
+    reports = releases = 0;
+    typing_interval = 1000;
+    memset(script.text, 'A', 40);
+    script.actions[0].text_length = 40;
+    assert(!octopus_engine_execute(&script, &transport));
+    assert(releases >= 1 && !key_held);
+    puts("Engine cancellation and runtime tests passed");
     return 0;
 }

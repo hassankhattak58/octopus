@@ -12,8 +12,10 @@
 #include "class/hid/hid_device.h"
 
 #include "usb_hid.h"
+#include "octopus_config.h"
 
 static const char *TAG = "OCTOPUS_USB";
+static char s_usb_product_name[33];
 static const uint8_t report_descriptor[] = {
     TUD_HID_REPORT_DESC_KEYBOARD()
 };
@@ -21,7 +23,7 @@ static const uint8_t report_descriptor[] = {
 static const char *string_descriptor[] = {
     (const char[]){0x09, 0x04},
     "Octopus",
-    "Octopus USB Keyboard",
+    s_usb_product_name,
     "0001",
     "Keyboard",
 };
@@ -86,6 +88,9 @@ const octopus_keyboard_transport_t *octopus_usb_transport(void)
 
 void octopus_usb_hid_init(void)
 {
+    octopus_config_t settings;
+    octopus_config_get(&settings);
+    memcpy(s_usb_product_name, settings.usb_product_name, sizeof(s_usb_product_name));
     tinyusb_config_t config = TINYUSB_DEFAULT_CONFIG();
     config.descriptor.full_speed_config = configuration_descriptor;
     config.descriptor.string = string_descriptor;

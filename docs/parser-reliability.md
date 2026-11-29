@@ -29,7 +29,7 @@ bounded in-memory design remains appropriate for the 8 KiB script limit.
 ## Validation and cancellation
 
 The uploader reads the script-size and line-size constants from
-`main/ducky_script.h` and applies the same LF/CRLF line measurement before
+`firmware/components/module_hid/include/ducky_script.h` and applies the same LF/CRLF line measurement before
 creating an image. The firmware parser remains authoritative for command
 syntax, the 128-action cap, delays, and the 60-second estimated-runtime cap.
 It validates the entire script before the engine sends keys.
@@ -41,8 +41,8 @@ releases all pressed keys on exit. The controller also releases keys when the
 task finishes. Cancellation cannot interrupt a transport callback while that
 callback itself is blocking.
 
-Affected files: `main/ducky_script.c`, `main/script_engine.c/.h`,
-`main/button_controller.c`, `deploy-demo.ps1`, `tests/parser_test.c`, and
+Affected files: `firmware/components/module_hid/ducky_script.c`, `firmware/components/module_hid/script_engine.c/.h`,
+`firmware/components/hardware/button_controller.c`, `deploy-demo.ps1`, `tests/parser_test.c`, and
 `tests/engine_cancel_test.c`. USB and BLE transport modules are unchanged.
 
 ## Verification

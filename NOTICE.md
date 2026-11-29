@@ -1,12 +1,12 @@
 # Third-party attribution
 
-`main/esp_hid_device_main.c`, `main/esp_hid_gap.c`, `main/esp_hid_gap.h`, `main/CMakeLists.txt`, and `main/Kconfig.projbuild` were adapted from Espressif Systems' ESP-IDF `examples/bluetooth/esp_hid_device` at tag `v5.5.3`:
+`firmware/components/transport_ble/ble_hid_device.c`, `firmware/components/transport_ble/esp_hid_gap.c`, `firmware/components/transport_ble/esp_hid_gap.h`, and `firmware/main/Kconfig.projbuild` were adapted from Espressif Systems' ESP-IDF `examples/bluetooth/esp_hid_device` at tag `v5.5.3`:
 
 https://github.com/espressif/esp-idf/tree/v5.5.3/examples/bluetooth/esp_hid_device
 
 The upstream example states `SPDX-License-Identifier: Unlicense OR CC0-1.0`. Octopus changes include the GPIO trigger, fixed test text, BLE name, keyboard report count, and project configuration. ESP-IDF remains an external toolchain and dependency; it is not included in this repository.
 
-The USB HID implementation in `main/usb_hid.c` follows the APIs and descriptor pattern from Espressif's ESP-IDF `examples/peripherals/usb/device/tusb_hid` at tag `v5.5.3`:
+The USB HID implementation in `firmware/components/transport_usb/usb_hid.c` follows the APIs and descriptor pattern from Espressif's ESP-IDF `examples/peripherals/usb/device/tusb_hid` at tag `v5.5.3`:
 
 https://github.com/espressif/esp-idf/tree/v5.5.3/examples/peripherals/usb/device/tusb_hid
 

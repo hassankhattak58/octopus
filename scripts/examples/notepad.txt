@@ -1,0 +1,7 @@
+REM Benign text entry demonstration for an authorized lab computer
+GUI r
+DELAY 800
+STRING notepad.exe
+ENTER
+DELAY 1000
+STRINGLN Welcome, Octopus Here!

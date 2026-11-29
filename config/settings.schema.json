@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hassankhattak58/octopus/blob/main/config/settings.schema.json",
+  "title": "Octopus device settings",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "device": {"type": "object", "additionalProperties": false, "properties": {
+      "name": {"type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[\\u0020-\\u0021\\u0023-\\u005b\\u005d-\\u007e]+$"},
+      "log_level": {"type": "string", "enum": ["ERROR", "WARN", "INFO", "DEBUG"]},
+      "default_mode": {"type": "string", "enum": ["AUTO", "USB", "BLE"]}
+    }},
+    "keyboard": {"type": "object", "additionalProperties": false, "properties": {
+      "layout": {"type": "string", "enum": ["US"]},
+      "typing_interval_ms": {"type": "integer", "minimum": 10, "maximum": 1000},
+      "demonstration_delay_ms": {"type": "integer", "minimum": 0, "maximum": 5000}
+    }},
+    "button": {"type": "object", "additionalProperties": false, "properties": {
+      "debounce_ms": {"type": "integer", "minimum": 10, "maximum": 250}
+    }},
+    "led": {"type": "object", "additionalProperties": false, "properties": {
+      "enabled": {"type": "boolean"},
+      "brightness": {"type": "integer", "minimum": 0, "maximum": 100}
+    }},
+    "usb": {"type": "object", "additionalProperties": false, "properties": {
+      "product_name": {"type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[\\u0020-\\u0021\\u0023-\\u005b\\u005d-\\u007e]+$"}
+    }},
+    "bluetooth": {"type": "object", "additionalProperties": false, "properties": {
+      "device_name": {"type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[\\u0020-\\u0021\\u0023-\\u005b\\u005d-\\u007e]+$"}
+    }},
+    "wifi": {"type": "object", "additionalProperties": false, "properties": {
+      "enabled": {"type": "boolean"}
+    }},
+    "modules": {"type": "object", "additionalProperties": false, "properties": {
+      "hid_enabled": {"type": "boolean"}
+    }},
+    "storage": {"type": "object", "additionalProperties": false, "properties": {
+      "auto_backup": {"type": "boolean"}
+    }}
+  }
+}
