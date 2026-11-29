@@ -5,6 +5,8 @@
 #include "script_engine.h"
 #include "script_storage.h"
 #include "usb_hid.h"
+#include "octopus_config.h"
+#include <string.h>
 
 #include "driver/gpio.h"
 #include "esp_log.h"
@@ -18,6 +20,13 @@ static TaskHandle_t s_execution_task;
 
 static const octopus_keyboard_transport_t *active_transport(void)
 {
+    octopus_config_t settings;
+    octopus_config_get(&settings);
+    if (!settings.hid_enabled) return NULL;
+    if (!strcmp(settings.default_mode, "USB"))
+        return octopus_usb_transport()->ready() ? octopus_usb_transport() : NULL;
+    if (!strcmp(settings.default_mode, "BLE"))
+        return octopus_ble_transport()->ready() ? octopus_ble_transport() : NULL;
     if (octopus_usb_transport()->ready()) return octopus_usb_transport();
     if (octopus_ble_transport()->ready()) return octopus_ble_transport();
     return NULL;
@@ -38,9 +47,17 @@ static void execute_task(void *argument)
     } else if (!transport->ready()) {
         octopus_status_set(OCTOPUS_ERROR, "Transport disconnected");
     } else {
+        octopus_config_t settings;
+        octopus_config_get(&settings);
+        unsigned remaining = settings.demonstration_delay_ms;
+        while (remaining && !octopus_engine_cancel_requested()) {
+            unsigned step = remaining > 10 ? 10 : remaining;
+            vTaskDelay(pdMS_TO_TICKS(step) ? pdMS_TO_TICKS(step) : 1);
+            remaining -= step;
+        }
         ESP_LOGI(TAG, "Running %s over %s (%u actions)", name, transport->name, (unsigned)s_script.action_count);
         octopus_status_set(OCTOPUS_RUNNING, name);
-        bool completed = octopus_engine_execute(&s_script, transport);
+        bool completed = !octopus_engine_cancel_requested() && octopus_engine_execute(&s_script, transport);
         bool cancelled = octopus_engine_cancel_requested();
         octopus_status_set(completed || cancelled ? OCTOPUS_IDLE : OCTOPUS_ERROR,
                            cancelled ? "Cancelled" : completed ? "Completed" : "Transport/report failed");
@@ -86,7 +103,9 @@ static void button_task(void *argument)
     while (true) {
         bool pressed = gpio_get_level(pin) == 0;
         if (pressed && !was_pressed) {
-            vTaskDelay(pdMS_TO_TICKS(25));
+            octopus_config_t settings;
+            octopus_config_get(&settings);
+            vTaskDelay(pdMS_TO_TICKS(settings.button_debounce_ms));
             pressed = gpio_get_level(pin) == 0;
             if (pressed) start_execution();
         }

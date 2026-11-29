@@ -1,12 +1,22 @@
 # Octopus
 
-Octopus is an open-source ESP32-S3 laboratory keyboard device. It runs bounded DuckyScript-style text files over native USB HID or BLE HID after physical button confirmation. The firmware uses ESP-IDF v5.5.3. Connecting USB or pairing BLE never starts a script.
+Octopus is an open-source ESP32-S3 platform for authorized laboratory automation and future wireless diagnostics. The current firmware runs bounded text-entry scripts over native USB HID or BLE HID after physical button confirmation. It uses ESP-IDF v5.5.3. Connecting USB or pairing BLE never starts a script. Firmware is organized into ESP-IDF components under [firmware](firmware); active preferences are a versioned NVS record updated separately from firmware.
 
-## Hardware and use
+| Available now | Planned, not implemented |
+| --- | --- |
+| USB and BLE HID keyboard, GPIO 4 run/cancel control, LittleFS script storage, script-only upload, local COM configuration updates, CI firmware build | Module registry, resource manager, board HAL, authenticated management protocol, Wi-Fi management, companion apps, signed OTA updates and rollback |
+
+Start with the [architecture](docs/ARCHITECTURE.md), [phased roadmap](ROADMAP.md), [module guidelines](docs/MODULE_DEVELOPMENT.md), [configuration](docs/CONFIGURATION.md), [storage](docs/STORAGE.md), [build guide](docs/BUILD_AND_FLASH.md), and [protocol draft](docs/PROTOCOL.md). Contributors should read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The protocol and registry are design proposals; the component and configuration changes are implemented.
+
+## Current hardware and use
+
+The tested board has separate COM and native USB sockets; its exact product
+model has not been recorded. Other ESP32-S3 boards need a pinout and HID
+compatibility check before being listed as supported.
 
 Use an ESP32-S3 board with native USB and a button from **GPIO 4 to GND** (internal pull-up enabled). The pin can be changed in `idf.py menuconfig`. On the two-socket board, **COM** is for flashing and serial logs; **USB** is the HID keyboard connection. The BLE pairing name is **Octopus Kbd**. Test only on a computer you own or may use.
 
-Install [ESP-IDF v5.5.3](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/get-started/index.html), then in its terminal run:
+Install [ESP-IDF v5.5.3](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/get-started/index.html), then in its terminal, from the repository root, run:
 
 ```powershell
 idf.py set-target esp32s3
@@ -32,7 +42,20 @@ After the firmware is installed, edit [payload.txt](payload.txt) and connect the
 .\deploy-demo.ps1 -Port COM3
 ```
 
-This copies `payload.txt` to `scripts/notepad.txt`, creates a local LittleFS image from the `scripts` directory, and writes **only** the 512 KiB `scripts` partition at `0x180000`. It does not rebuild firmware, commit, push, or use GitHub Actions. The BLE script `scripts/hello.txt` is included in the same partition image. To update BLE instead, run `.\deploy-demo.ps1 -Port COM3 -Transport BLE`; the root payload is copied to `hello.txt`. Use `-ScriptFile path\to\your.txt` to choose another source file. `-ValidateOnly` checks script size, NUL bytes, and normalized command-line lengths without changing files; `-GenerateOnly` creates and lists the image without connecting a board. The firmware validates commands, action count, and estimated runtime on button press. This public repository must not contain secrets. The uploader expects the board to have the partition layout in [partitions.csv](partitions.csv).
+This copies `payload.txt` to `scripts/notepad.txt`, creates a local LittleFS image from root-level `.txt` files in `scripts`, and writes **only** the 512 KiB `scripts` partition at `0x180000`. It does not rebuild firmware, commit, push, or use GitHub Actions. The BLE script `scripts/hello.txt` is included in the same partition image. To update BLE instead, run `.\deploy-demo.ps1 -Port COM3 -Transport BLE`; the root payload is copied to `hello.txt`. Use `-ScriptFile path\to\your.txt` to choose another source file. `-ValidateOnly` checks script size, NUL bytes, and normalized command-line lengths without changing files; `-GenerateOnly` creates and lists the image without connecting a board. The firmware validates commands, action count, and estimated runtime on button press. This public repository must not contain secrets. The uploader expects the board to have the partition layout in [firmware/partitions.csv](firmware/partitions.csv).
+
+### Update ordinary settings
+
+Edit [config/settings.json](config/settings.json), install `requirements-script-upload.txt`, and connect the board's COM socket. Settings are stored in NVS and update without an app build or LittleFS rewrite:
+
+```powershell
+python tools/octopus.py config validate --file config/settings.json
+python tools/octopus.py config backup --port COM3 --file settings.local.json
+python tools/octopus.py config set --port COM3 --file config/settings.json
+python tools/octopus.py config get --port COM3
+```
+
+The config console requires the Phase 2 firmware to be flashed once. See [configuration details](docs/CONFIGURATION.md) for defaults, ranges, settings that need a restart, and factory reset. The local COM console is a development interface; authenticated remote management remains future work.
 
 Boards running firmware from before long `STRING` support need **one firmware update** using the initial installation commands above. Subsequent text changes use the script-only uploader.
 
@@ -53,6 +76,11 @@ Commands are case-insensitive. Text retains its case; leading separators after S
 
 ## Architecture and library choice
 
+The [architecture review](docs/ARCHITECTURE.md) maps the current source files
+to proposed core services. The [interpreter evaluation](docs/interpreter-evaluation.md)
+records library fit and compatibility limits. Future interfaces in those
+documents are design proposals, not firmware features.
+
 `ducky_script` parses and validates without ESP-IDF dependencies. `script_storage` mounts LittleFS and lists files. `script_engine` executes through `keyboard_transport`, implemented by the existing USB and BLE paths. `button_controller` owns the physical control; `device_status` reports state. A future mobile app can select a file through a separately authenticated control service while retaining local confirmation.
 
 | Option | ESP32-S3 transport / language | Memory and dependencies | License, maintenance, and fit |
@@ -61,6 +89,6 @@ Commands are case-insensitive. Text retains its case; leading separators after S
 | [Arduino ESP32 USB HID](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/usb.html) | Native USB; no parser | Adds Arduino core | Maintained, but requires framework migration |
 | [Adafruit TinyUSB Arduino](https://github.com/adafruit/Adafruit_TinyUSB_Arduino) | Native USB; no parser | Adds Arduino and Adafruit wrapper | Active, redundant with current TinyUSB |
 | [T-vK ESP32-BLE-Keyboard](https://github.com/T-vK/ESP32-BLE-Keyboard) | BLE only; no parser | Arduino BLE/NimBLE | Open source, but would replace working IDF BLE path |
-| [s3-ducky](https://github.com/kanishka-sahoo/s3-ducky) | USB firmware; DuckyScript 1 and some 3 features per project | Whole firmware and writable drive | Open source, but not a small dual-transport component |
+| [s3-ducky](https://github.com/kanishka-sahoo/s3-ducky) | USB firmware with a portable C interpreter component | ESP-IDF component; no BLE adapter in that project | Apache-2.0; potential future interpreter evaluation, with cancellation and HID report compatibility work |
 
 The comparison is qualitative; no cross-library RAM or flash benchmark was run. [Hak5’s payload repository](https://github.com/hak5/usbrubberducky-payloads) is a payload collection, not a drop-in ESP32-S3 interpreter. [joltwallet/littlefs](https://components.espressif.com/components/joltwallet/littlefs) provides script storage. See [NOTICE.md](NOTICE.md) for licenses and attribution. Parser tests run in CI before the ESP-IDF build; hardware behavior after these changes requires verification on the board.

@@ -4,7 +4,7 @@
 
 Octopus uses ESP-IDF 5.5.3, Espressif TinyUSB, NimBLE HID, GPIO 4, and a
 LittleFS `scripts` partition at `0x180000` (512 KiB). The current interpreter
-is `main/ducky_script.c`; the execution engine, USB and BLE transports, storage,
+is `firmware/components/module_hid/ducky_script.c`; the execution engine, USB and BLE transports, storage,
 and button controller are separate modules. USB selects `notepad.txt`; BLE
 selects `hello.txt`. A debounced button press starts execution; another press
 while it is running requests cancellation.

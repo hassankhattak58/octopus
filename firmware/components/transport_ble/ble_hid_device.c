@@ -17,9 +17,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
-#include "usb_hid.h"
 #include "ble_hid.h"
-#include "button_controller.h"
 #include "esp_bt.h"
 
 #if CONFIG_BT_NIMBLE_ENABLED
@@ -42,6 +40,7 @@
 
 #include "esp_hidd.h"
 #include "esp_hid_gap.h"
+#include "octopus_config.h"
 
 static const char *TAG = "HID_DEV_DEMO";
 
@@ -305,6 +304,7 @@ static esp_hid_device_config_t ble_hid_config = {
     .report_maps        = ble_report_maps,
     .report_maps_len    = 1
 };
+static char s_ble_config_name[21];
 
 #define HID_CC_RPT_MUTE                 1
 #define HID_CC_RPT_POWER                2
@@ -815,22 +815,17 @@ void ble_hid_device_host_task(void *param)
 void ble_store_config_init(void);
 #endif
 
-void app_main(void)
+void octopus_ble_hid_init(void)
 {
     esp_err_t ret;
-    octopus_usb_hid_init();
-    octopus_button_controller_init();
+    octopus_config_t settings;
+    octopus_config_get(&settings);
+    memcpy(s_ble_config_name, settings.ble_device_name, sizeof(s_ble_config_name));
+    ble_hid_config.device_name = s_ble_config_name;
 #if HID_DEV_MODE == HIDD_IDLE_MODE
     ESP_LOGE(TAG, "Please turn on BT HID device or BLE!");
     return;
 #endif
-    ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK( ret );
-
     ESP_LOGI(TAG, "setting hid gap, mode:%d", HID_DEV_MODE);
     ret = esp_hid_gap_init(HID_DEV_MODE);
     ESP_ERROR_CHECK( ret );
