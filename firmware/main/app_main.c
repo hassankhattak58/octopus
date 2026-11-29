@@ -8,6 +8,7 @@
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "driver/uart.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -18,16 +19,30 @@ static void config_console_task(void *unused)
     char line[OCTOPUS_CONFIG_MAX_JSON + 16];
     char response[OCTOPUS_CONFIG_MAX_JSON + 1];
     char error[96];
-    while (fgets(line, sizeof(line), stdin)) {
-        size_t length = strlen(line);
-        if (!length || line[length - 1] != '\n') {
-            int ch;
-            while ((ch = getchar()) != '\n' && ch != EOF) {}
-            puts("OCTOPUS_CFG ERR input line too long");
+    esp_err_t rc = uart_driver_install(UART_NUM_0, 2048, 0, 0, NULL, 0);
+    if (rc != ESP_OK && rc != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE("OCTOPUS_CFG", "UART0 RX unavailable: %s", esp_err_to_name(rc));
+        vTaskDelete(NULL);
+        return;
+    }
+    size_t length = 0;
+    bool overflow = false;
+    while (true) {
+        uint8_t ch;
+        if (uart_read_bytes(UART_NUM_0, &ch, 1, pdMS_TO_TICKS(100)) != 1) continue;
+        if (ch != '\n') {
+            if (ch == '\r') continue;
+            if (length + 1 < sizeof(line) && !overflow) line[length++] = (char)ch;
+            else overflow = true;
             continue;
         }
-        line[--length] = 0;
-        if (length && line[length - 1] == '\r') line[--length] = 0;
+        if (overflow) {
+            puts("OCTOPUS_CFG ERR input line too long");
+            length = 0;
+            overflow = false;
+            continue;
+        }
+        line[length] = 0;
         if (!strcmp(line, "CFG GET")) {
             if (octopus_config_export_json(response, sizeof(response)))
                 printf("OCTOPUS_CFG DATA %s\n", response);
@@ -46,8 +61,8 @@ static void config_console_task(void *unused)
             puts("OCTOPUS_CFG ERR unknown command");
         }
         fflush(stdout);
+        length = 0;
     }
-    vTaskDelete(NULL);
 }
 
 void app_main(void)

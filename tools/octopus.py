@@ -77,6 +77,8 @@ def serial_command(port, command, timeout=8):
     except ImportError as exc:
         raise RuntimeError("Install serial support: python -m pip install pyserial") from exc
     with serial.Serial(port, 115200, timeout=0.5, write_timeout=5) as device:
+        device.dtr = False
+        device.rts = False
         time.sleep(1.5)
         device.reset_input_buffer()
         device.write(command + b"\n")
@@ -229,6 +231,8 @@ def main():
         else:
             import serial
             with serial.Serial(args.port, 115200, timeout=1) as device:
+                device.dtr = False
+                device.rts = False
                 while True:
                     chunk = device.readline()
                     if chunk:
