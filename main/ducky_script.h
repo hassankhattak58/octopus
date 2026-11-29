@@ -8,6 +8,7 @@
 #define OCTOPUS_MAX_SCRIPT_BYTES 8192
 #define OCTOPUS_MAX_ACTIONS 128
 #define OCTOPUS_MAX_RUNTIME_MS 60000
+/* Limit for key/delay command lines; STRING, STRINGLN, and REM use the script limit. */
 #define OCTOPUS_MAX_LINE_BYTES 256
 
 typedef enum {

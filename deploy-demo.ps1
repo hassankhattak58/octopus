@@ -1,130 +1,150 @@
 param(
     [ValidatePattern('^COM[0-9]+$')]
     [string]$Port = 'COM3',
+    [ValidateSet('USB', 'BLE')]
+    [string]$Transport = 'USB',
+    [string]$ScriptFile = 'payload.txt',
     [switch]$ValidateOnly,
     [switch]$GenerateOnly
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location -LiteralPath $repoRoot
+$scriptsDir = Join-Path $repoRoot 'scripts'
+$targetName = if ($Transport -eq 'USB') { 'notepad.txt' } else { 'hello.txt' }
+$targetPath = Join-Path $scriptsDir $targetName
+$sourcePath = if ([System.IO.Path]::IsPathRooted($ScriptFile)) {
+    $ScriptFile
+} else {
+    Join-Path $repoRoot $ScriptFile
+}
+
+$parserHeader = Get-Content -LiteralPath (Join-Path $repoRoot 'main/ducky_script.h') -Raw
+function Get-ParserLimit {
+    param([string]$Name)
+    $pattern = '(?m)^#define\s+' + [regex]::Escape($Name) + '\s+([0-9]+)\s*$'
+    $match = [regex]::Match($parserHeader, $pattern)
+    if (-not $match.Success) { throw "Cannot read $Name from main/ducky_script.h" }
+    return [int]::Parse($match.Groups[1].Value)
+}
+$maxScriptBytes = Get-ParserLimit 'OCTOPUS_MAX_SCRIPT_BYTES'
+$maxLineBytes = Get-ParserLimit 'OCTOPUS_MAX_LINE_BYTES'
 
 function Invoke-Checked {
     param([string]$Program, [string[]]$CommandArgs)
     & $Program @CommandArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "$Program failed with exit code $LASTEXITCODE"
+    if ($LASTEXITCODE -ne 0) { throw "$Program failed with exit code $LASTEXITCODE" }
+}
+
+function Assert-ScriptBytes {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Script file not found: $Path"
     }
-}
-
-foreach ($program in @('git', 'gh', 'python')) {
-    if (-not (Get-Command $program -ErrorAction SilentlyContinue)) {
-        throw "Missing required command: $program"
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 1 -or $bytes.Length -gt $maxScriptBytes) {
+        throw "Script size out of range: $($bytes.Length) bytes (max $maxScriptBytes): $Path"
     }
-}
-
-function Assert-SerialPort {
-    if ([System.IO.Ports.SerialPort]::GetPortNames() -notcontains $Port) {
-        throw "$Port is not connected. Plug in the board's socket labeled COM and check the assigned COM number."
+    if ($bytes -contains 0) { throw "Script must be plain text without NUL bytes: $Path" }
+    $lineStart = 0
+    $lineNumber = 1
+    for ($index = 0; $index -le $bytes.Length; $index++) {
+        if ($index -lt $bytes.Length -and $bytes[$index] -ne 10) { continue }
+        if ($index -eq $bytes.Length -and $lineStart -eq $bytes.Length) { break }
+        $lineBytes = $index - $lineStart
+        if ($lineBytes -gt 0 -and $bytes[$index - 1] -eq 13) { --$lineBytes }
+        if ($lineBytes -gt $maxLineBytes) {
+            $tokenStart = $lineStart
+            $lineEnd = $lineStart + $lineBytes
+            while ($tokenStart -lt $lineEnd -and $bytes[$tokenStart] -in @(9, 32)) { ++$tokenStart }
+            $tokenEnd = $tokenStart
+            while ($tokenEnd -lt $lineEnd -and $bytes[$tokenEnd] -notin @(9, 32)) { ++$tokenEnd }
+            if ($tokenEnd -gt $tokenStart) {
+                $command = [System.Text.Encoding]::ASCII.GetString($bytes, $tokenStart,
+                    $tokenEnd - $tokenStart).ToUpperInvariant()
+                if ($command -notin @('REM', 'STRING', 'STRINGLN')) {
+                    throw "Command line $lineNumber too long: $lineBytes bytes (max $maxLineBytes): $Path"
+                }
+            }
+        }
+        $lineStart = $index + 1
+        ++$lineNumber
     }
+    return ,$bytes
 }
 
-$branch = (& git branch --show-current).Trim()
-if ($branch -ne 'main') {
-    throw 'Run this script from the main branch.'
-}
-$remote = (& git remote get-url origin).Trim()
-if ($LASTEXITCODE -ne 0 -or $remote -notmatch '(^|[/:])hassankhattak58/octopus(\.git)?$') {
-    throw 'The origin remote must be hassankhattak58/octopus.'
+function Get-PartitionNumber {
+    param([string]$Value)
+    if ($Value -match '^0[xX]([0-9a-fA-F]+)$') {
+        return [Convert]::ToInt64($Matches[1], 16)
+    }
+    if ($Value -match '^[0-9]+$') { return [long]::Parse($Value) }
+    throw "Unsupported partition number: $Value"
 }
 
-$payloadPath = Join-Path $repoRoot 'payload.txt'
-if (-not (Test-Path -LiteralPath $payloadPath)) {
-    throw 'Create payload.txt in the repository root first.'
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    throw 'Python is required. Install dependencies with: python -m pip install -r requirements-script-upload.txt'
 }
-$payloadBytes = [System.IO.File]::ReadAllBytes($payloadPath)
-if ($payloadBytes.Length -lt 1 -or $payloadBytes.Length -gt 8192) {
-    throw 'payload.txt must contain 1-8192 bytes.'
+
+$sourceBytes = Assert-ScriptBytes $sourcePath
+Write-Host "Checked $ScriptFile ($($sourceBytes.Length) bytes) for $Transport."
+if (-not (Test-Path -LiteralPath $scriptsDir -PathType Container)) {
+    throw "Missing scripts directory: $scriptsDir"
 }
-if ($payloadBytes -contains 0) {
-    throw 'payload.txt must be plain text without NUL bytes.'
+if (Get-ChildItem -LiteralPath $scriptsDir -Directory | Select-Object -First 1) {
+    throw 'The scripts directory must contain plain-text files only, without subdirectories.'
 }
-Write-Host 'Payload size checked. The firmware parser validates commands and reports line errors before execution.'
+$scriptFiles = @(Get-ChildItem -LiteralPath $scriptsDir -File)
+if ($scriptFiles.Count + [int](-not (Test-Path -LiteralPath $targetPath -PathType Leaf)) -gt 16) {
+    throw 'The scripts directory must contain 1-16 files.'
+}
+foreach ($file in $scriptFiles) {
+    if ($file.Name -cnotmatch '^[a-zA-Z0-9_.-]{1,43}\.txt$') {
+        throw "Unsupported script filename: $($file.Name)"
+    }
+    if ($file.FullName -ne $targetPath) { $null = Assert-ScriptBytes $file.FullName }
+}
 if ($ValidateOnly) { return }
-
-$scriptPath = Join-Path $repoRoot 'scripts/notepad.txt'
-[System.IO.File]::WriteAllBytes($scriptPath, $payloadBytes)
-if ($GenerateOnly) {
-    Write-Host 'Copied payload.txt to scripts/notepad.txt without building or flashing.'
-    return
+if ([System.IO.Path]::GetFullPath($sourcePath) -ne [System.IO.Path]::GetFullPath($targetPath)) {
+    [System.IO.File]::WriteAllBytes($targetPath, $sourceBytes)
 }
-Assert-SerialPort
 
-$staged = & git diff --cached --name-only
-if ($LASTEXITCODE -ne 0 -or $staged) {
-    throw 'The Git index already has staged changes. Commit or unstage them first.'
+$partitionLine = @(Get-Content -LiteralPath (Join-Path $repoRoot 'partitions.csv') |
+    Where-Object { $_ -match '^\s*scripts\s*,' })
+if ($partitionLine.Count -ne 1) { throw 'Expected one scripts partition in partitions.csv.' }
+$fields = @($partitionLine[0] -split ',' | ForEach-Object { $_.Trim() })
+if ($fields[1] -ne 'data' -or $fields[2] -ne 'littlefs') {
+    throw 'The scripts partition must be data/littlefs.'
 }
-$changed = @(& git diff --name-only) + @(& git ls-files --others --exclude-standard)
+$offset = Get-PartitionNumber $fields[3]
+$size = Get-PartitionNumber $fields[4]
+if ($offset -le 0 -or $offset % 4096 -ne 0 -or $size -le 0 -or $size % 4096 -ne 0) {
+    throw 'The scripts partition offset and size must be positive and 4096-byte aligned.'
+}
+
+& python -c 'import littlefs, esptool' 2>$null
 if ($LASTEXITCODE -ne 0) {
-    throw 'Could not inspect the Git worktree.'
-}
-$unrelated = @($changed | Where-Object { $_ -and $_ -notin @('payload.txt', 'scripts/notepad.txt') })
-if ($unrelated.Count -gt 0) {
-    throw "Unrelated worktree changes found: $($unrelated -join ', ')"
+    throw 'Missing dependencies. Run: python -m pip install -r requirements-script-upload.txt'
 }
 
-Invoke-Checked 'git' @('add', '--', 'payload.txt', 'scripts/notepad.txt')
-& git diff --cached --quiet
-$hasChanges = $LASTEXITCODE -eq 1
-if ($LASTEXITCODE -gt 1) {
-    throw 'Could not compare staged changes.'
+$outputDir = Join-Path $repoRoot 'build/script-upload'
+New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
+$imagePath = Join-Path $outputDir 'scripts.bin'
+Invoke-Checked 'python' @('-m', 'littlefs', 'create', '--name-max', '64',
+    '--block-size', '4096', '--fs-size', [string]$size, $scriptsDir, $imagePath)
+if ((Get-Item -LiteralPath $imagePath).Length -ne $size) {
+    throw 'LittleFS image size does not match the scripts partition.'
 }
+Invoke-Checked 'python' @('-m', 'littlefs', 'list', '--name-max', '64',
+    '--block-size', '4096', $imagePath)
+Write-Host "Script image ready: $imagePath ($size bytes). Firmware was not built."
+if ($GenerateOnly) { return }
 
-if ($hasChanges) {
-    Invoke-Checked 'git' @('commit', '-m', 'Update selected DuckyScript payload')
-    $sha = (& git rev-parse HEAD).Trim()
-    $knownRunIds = @()
-    Invoke-Checked 'git' @('push', 'origin', 'main')
-    $event = 'push'
-} else {
-    $sha = (& git rev-parse HEAD).Trim()
-    $previousJson = & gh run list --workflow Firmware --commit $sha --event workflow_dispatch --limit 100 --json databaseId
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Could not query existing GitHub Actions runs.'
-    }
-    $knownRunIds = @((ConvertFrom-Json -InputObject $previousJson) | ForEach-Object { [long]$_.databaseId })
-    Invoke-Checked 'gh' @('workflow', 'run', 'firmware.yml', '--ref', 'main')
-    $event = 'workflow_dispatch'
+if ([System.IO.Ports.SerialPort]::GetPortNames() -notcontains $Port) {
+    throw "$Port is not connected. Plug the board's COM socket in and check its port number."
 }
-
-$run = $null
-for ($attempt = 0; $attempt -lt 24; $attempt++) {
-    $json = & gh run list --workflow Firmware --commit $sha --limit 10 --json databaseId,status,conclusion,event,createdAt
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Could not query GitHub Actions runs.'
-    }
-    $runs = ConvertFrom-Json -InputObject $json
-    $run = $runs | Where-Object { $_.event -eq $event -and [long]$_.databaseId -notin $knownRunIds } | Sort-Object createdAt -Descending | Select-Object -First 1
-    if ($run) { break }
-    Start-Sleep -Seconds 5
-}
-if (-not $run) {
-    throw 'The firmware workflow did not appear on GitHub.'
-}
-
-Write-Host "Building commit $sha in GitHub Actions run $($run.databaseId)..."
-Invoke-Checked 'gh' @('run', 'watch', [string]$run.databaseId, '--exit-status', '--interval', '10')
-
-$downloadDir = Join-Path $repoRoot "build/automation/$($run.databaseId)-$([guid]::NewGuid().ToString('N'))"
-New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
-Invoke-Checked 'gh' @('run', 'download', [string]$run.databaseId, '--name', 'octopus-esp32s3-firmware', '--dir', $downloadDir)
-$imagePath = Join-Path $downloadDir 'octopus-merged.bin'
-if (-not (Test-Path -LiteralPath $imagePath)) {
-    throw 'GitHub Actions did not provide octopus-merged.bin.'
-}
-
-Invoke-Checked 'python' @('-m', 'esptool', '--chip', 'esp32s3', 'image-info', $imagePath)
-Assert-SerialPort
+$flashOffset = '0x{0:X}' -f $offset
 Invoke-Checked 'python' @('-m', 'esptool', '--chip', 'esp32s3', '--port', $Port, 'chip-id')
-Invoke-Checked 'python' @('-m', 'esptool', '--chip', 'esp32s3', '--port', $Port, 'write-flash', '0x0', $imagePath)
-Write-Host 'Firmware installed. Connect native USB, then click the GPIO4 button once to run scripts/notepad.txt.'
+Invoke-Checked 'python' @('-m', 'esptool', '--chip', 'esp32s3', '--port', $Port,
+    'write-flash', $flashOffset, $imagePath)
+Write-Host "Updated only the scripts partition at $flashOffset. Connect native USB and click GPIO 4 to run $targetName."

@@ -30,7 +30,9 @@ static void execute_task(void *argument)
     octopus_script_error_t error = {0};
     octopus_status_set(OCTOPUS_VALIDATING, name);
     bool valid = octopus_storage_load(name, &s_script, &error);
-    if (!valid) {
+    if (octopus_engine_cancel_requested()) {
+        octopus_status_set(OCTOPUS_IDLE, "Cancelled");
+    } else if (!valid) {
         ESP_LOGE(TAG, "%s line %u: %s", name, error.line, error.message);
         octopus_status_set(OCTOPUS_ERROR, error.message);
     } else if (!transport->ready()) {
@@ -39,8 +41,9 @@ static void execute_task(void *argument)
         ESP_LOGI(TAG, "Running %s over %s (%u actions)", name, transport->name, (unsigned)s_script.action_count);
         octopus_status_set(OCTOPUS_RUNNING, name);
         bool completed = octopus_engine_execute(&s_script, transport);
-        octopus_status_set(completed ? OCTOPUS_IDLE : OCTOPUS_ERROR,
-                           completed ? "Completed" : "Transport/report failed");
+        bool cancelled = octopus_engine_cancel_requested();
+        octopus_status_set(completed || cancelled ? OCTOPUS_IDLE : OCTOPUS_ERROR,
+                           cancelled ? "Cancelled" : completed ? "Completed" : "Transport/report failed");
     }
     transport->release_all();
     s_execution_task = NULL;
@@ -49,9 +52,19 @@ static void execute_task(void *argument)
 
 static void start_execution(void)
 {
-    if (s_execution_task || !s_catalog.count) return;
+    if (s_execution_task) {
+        if (octopus_status_get() == OCTOPUS_VALIDATING || octopus_status_get() == OCTOPUS_RUNNING) {
+            octopus_engine_request_cancel();
+            ESP_LOGI(TAG, "Cancellation requested by button");
+        }
+        return;
+    }
+    if (!s_catalog.count) return;
     const octopus_keyboard_transport_t *transport = active_transport();
     if (!transport) { ESP_LOGW(TAG, "No USB or BLE keyboard host connected"); return; }
+    octopus_engine_reset_cancel();
+    octopus_status_set(OCTOPUS_VALIDATING,
+                       transport == octopus_usb_transport() ? "notepad.txt" : "hello.txt");
     if (xTaskCreate(execute_task, "script_exec", 6144, (void *)transport, 5, &s_execution_task) != pdPASS) {
         octopus_status_set(OCTOPUS_ERROR, "Cannot create execution task");
     }
@@ -86,7 +99,7 @@ void octopus_button_controller_init(void)
 {
     octopus_status_set(OCTOPUS_IDLE, "Initializing");
     if (!octopus_storage_init(&s_catalog)) octopus_status_set(OCTOPUS_ERROR, "No scripts available");
-    ESP_LOGI(TAG, "One button click executes the script for the active transport");
+    ESP_LOGI(TAG, "Click to execute; click again during execution to cancel");
     BaseType_t created = xTaskCreate(button_task, "button", 3072, NULL, 6, NULL);
     ESP_ERROR_CHECK(created == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 }

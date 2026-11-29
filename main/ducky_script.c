@@ -16,6 +16,17 @@ static bool fail(octopus_script_error_t *error, unsigned line, const char *messa
     return false;
 }
 
+static bool fail_bytes(octopus_script_error_t *error, unsigned line,
+                       const char *reason, size_t actual, size_t maximum)
+{
+    if (error) {
+        error->line = line;
+        snprintf(error->message, sizeof(error->message),
+                 "%s: %zu bytes (max %zu)", reason, actual, maximum);
+    }
+    return false;
+}
+
 bool octopus_ascii_to_hid(char ch, uint8_t *modifier, uint8_t *key)
 {
     *modifier = 0;
@@ -94,9 +105,11 @@ static bool parse_key_combo(char *input, octopus_action_t *action)
 bool octopus_script_parse(octopus_script_t *script, const char *source, size_t length,
                           octopus_script_error_t *error)
 {
+    if (error) { error->line = 0; error->message[0] = 0; }
     if (!script || !source) return fail(error, 0, "Missing script buffer");
     memset(script, 0, sizeof(*script));
-    if (!length || length > OCTOPUS_MAX_SCRIPT_BYTES) return fail(error, 0, "Script size out of range");
+    if (!length || length > OCTOPUS_MAX_SCRIPT_BYTES)
+        return fail_bytes(error, 0, "Script size out of range", length, OCTOPUS_MAX_SCRIPT_BYTES);
     if (memchr(source, '\0', length)) return fail(error, 0, "NUL byte in script");
     memcpy(script->text, source, length);
     unsigned line = 0;
@@ -104,12 +117,14 @@ bool octopus_script_parse(octopus_script_t *script, const char *source, size_t l
     char *cursor = script->text;
     while ((size_t)(cursor - script->text) < length) {
         ++line;
-        char *end = strchr(cursor, '\n');
+        char *end = memchr(cursor, '\n', length - (size_t)(cursor - script->text));
         if (!end) end = script->text + length;
-        if (end - cursor > OCTOPUS_MAX_LINE_BYTES) return fail(error, line, "Line too long");
-        bool more = *end == '\n';
+        bool more = end < script->text + length;
+        size_t line_bytes = (size_t)(end - cursor);
+        bool trailing_cr = line_bytes && cursor[line_bytes - 1] == '\r';
+        if (trailing_cr) --line_bytes;
         *end = 0;
-        if (end > cursor && end[-1] == '\r') end[-1] = 0;
+        if (trailing_cr) cursor[line_bytes] = 0;
         char *command = cursor;
         while (*command == ' ' || *command == '\t') ++command;
         if (!*command) { cursor = end + more; continue; }
@@ -118,6 +133,12 @@ bool octopus_script_parse(octopus_script_t *script, const char *source, size_t l
         if (*arg) { *arg++ = 0; while (*arg == ' ' || *arg == '\t') ++arg; }
         for (char *p = command; *p; ++p) *p = (char)toupper((unsigned char)*p);
         if (!strcmp(command, "REM")) { cursor = end + more; continue; }
+        /* STRING text stays in the bounded script buffer. Only key commands
+           need the small local combination buffer on the execution task stack. */
+        if (line_bytes > OCTOPUS_MAX_LINE_BYTES &&
+            strcmp(command, "STRING") && strcmp(command, "STRINGLN"))
+            return fail_bytes(error, line, "Command line too long", line_bytes,
+                              OCTOPUS_MAX_LINE_BYTES);
         if (script->action_count == OCTOPUS_MAX_ACTIONS) return fail(error, line, "Too many actions");
         octopus_action_t *action = &script->actions[script->action_count];
         action->line = line;

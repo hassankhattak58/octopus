@@ -14,13 +14,27 @@ idf.py build
 idf.py -p COM3 flash monitor
 ```
 
-Replace `COM3` with your serial port. The build creates a LittleFS image from [scripts](scripts); `flash` installs both the app and scripts. The [Firmware workflow](.github/workflows/firmware.yml) runs parser tests and builds `octopus-merged.bin`. Flash that artifact at offset zero with `python -m esptool --chip esp32s3 --port COM3 write-flash 0x0 octopus-merged.bin`.
+Replace `COM3` with your serial port. This is the initial firmware installation or the path for firmware changes. The build creates a LittleFS image from [scripts](scripts); `flash` installs both the app and scripts. The [Firmware workflow](.github/workflows/firmware.yml) runs parser tests and builds `octopus-merged.bin`. Flash that artifact at offset zero with `python -m esptool --chip esp32s3 --port COM3 write-flash 0x0 octopus-merged.bin`.
 
-Serial output lists available `.txt` files. **Click the GPIO 4 button once** to validate and run the script. USB takes priority when ready and runs `notepad.txt`; otherwise a paired BLE host runs `hello.txt`. No host means no run. A click during execution is ignored, and only one script runs at a time. The engine releases keys when it finishes or a transport fails. Connecting USB or pairing BLE alone does not run a script. The Notepad example is Windows-specific and types the text currently in `scripts/notepad.txt`.
+Serial output lists available `.txt` files. **Click the GPIO 4 button once** to validate and run the script; **click again while it is validating or running to cancel**. USB takes priority when ready and runs `notepad.txt`; otherwise a paired BLE host runs `hello.txt`. No host means no run. Only one script runs at a time. The engine releases keys when it finishes, fails, or is cancelled. Connecting USB or pairing BLE alone does not run a script. The current USB example types harmless text.
 
 ### Update scripts
 
-Edit plain-text files in [scripts](scripts), then rebuild and flash. The Windows automation remains available: edit [payload.txt](payload.txt), then run `.\deploy-demo.ps1 -Port COM3`. It copies that file to `scripts/notepad.txt`, commits and pushes both files, waits for CI, downloads the merged image, checks the chip, and flashes it. `-ValidateOnly` checks size and NUL bytes; `-GenerateOnly` only copies the file. The firmware validates commands before execution. This public repository must not contain secrets.
+Install the script uploader dependencies once:
+
+```powershell
+python -m pip install -r requirements-script-upload.txt
+```
+
+After the firmware is installed, edit [payload.txt](payload.txt) and connect the board's **COM** socket. Run:
+
+```powershell
+.\deploy-demo.ps1 -Port COM3
+```
+
+This copies `payload.txt` to `scripts/notepad.txt`, creates a local LittleFS image from the `scripts` directory, and writes **only** the 512 KiB `scripts` partition at `0x180000`. It does not rebuild firmware, commit, push, or use GitHub Actions. The BLE script `scripts/hello.txt` is included in the same partition image. To update BLE instead, run `.\deploy-demo.ps1 -Port COM3 -Transport BLE`; the root payload is copied to `hello.txt`. Use `-ScriptFile path\to\your.txt` to choose another source file. `-ValidateOnly` checks script size, NUL bytes, and normalized command-line lengths without changing files; `-GenerateOnly` creates and lists the image without connecting a board. The firmware validates commands, action count, and estimated runtime on button press. This public repository must not contain secrets. The uploader expects the board to have the partition layout in [partitions.csv](partitions.csv).
+
+Boards running firmware from before long `STRING` support need **one firmware update** using the initial installation commands above. Subsequent text changes use the script-only uploader.
 
 ## Supported DuckyScript-style commands
 
@@ -35,7 +49,7 @@ Edit plain-text files in [scripts](scripts), then rebuild and flash. The Windows
 | `HOME`, `END`, `F1`–`F9` | Single key |
 | `CTRL`, `CONTROL`, `SHIFT`, `ALT`, `GUI`, `WIN`, `WINDOWS` plus one key | Combination, e.g. `GUI r`, `CTRL ALT DELETE` |
 
-Commands are case-insensitive. Text retains its case; leading separators after STRING are ignored. Text uses a US keyboard layout and printable US ASCII; unsupported characters and commands fail validation with a line number. Limits: 8192 bytes per file, 256 bytes per line, 128 actions, 10000 ms per delay, and 60 seconds estimated runtime. This is a **subset**, not complete Hak5 DuckyScript 3. Variables, loops, conditionals, `ATTACKMODE`, non-US layouts, and host-side features are unsupported. The board has no display; selection and errors appear in serial logs.
+Commands are case-insensitive. Text retains its case; leading separators after STRING are ignored. Text uses a US keyboard layout and printable US ASCII; unsupported characters and commands fail validation with a line number. Limits: 8192 bytes per file, 256 content bytes for key/delay command lines, 128 actions, 10000 ms per delay, and 60 seconds estimated runtime. `STRING`, `STRINGLN`, and `REM` lines may exceed 256 bytes, subject to the file-size and runtime limits. LF and CRLF behave identically. This is a **subset**, not complete Hak5 DuckyScript 3. Variables, loops, conditionals, `ATTACKMODE`, non-US layouts, and host-side features are unsupported. The board has no display; selection and errors appear in serial logs. See [parser reliability notes](docs/parser-reliability.md) for memory and validation details.
 
 ## Architecture and library choice
 
